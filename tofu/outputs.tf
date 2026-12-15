@@ -1,18 +1,23 @@
-output "bucket_name" {
-  description = "Hand this to the app as S3_BUCKET."
-  value       = aws_s3_bucket.app.id
+output "buckets" {
+  description = "Service -> bucket. Hand each to its service as S3_BUCKET."
+  value       = { for svc, s in var.services : svc => s.bucket }
 }
 
-output "bucket_arn" {
-  value = aws_s3_bucket.app.arn
+output "dev_irsa_role_arns" {
+  description = "Annotate each dev ServiceAccount with its role: eks.amazonaws.com/role-arn."
+  value       = { for svc, r in aws_iam_role.dev : svc => r.arn }
 }
 
-output "dev_irsa_role_arn" {
-  description = "Annotate the dev ServiceAccount with this: eks.amazonaws.com/role-arn."
-  value       = aws_iam_role.dev_irsa.arn
+output "prod_irsa_role_arns" {
+  description = "Prod account -> service -> IRSA role ARN, for each prod ServiceAccount's eks.amazonaws.com/role-arn."
+  value = {
+    topia_prod  = module.topia_prod.irsa_role_arns
+    stride_prod = module.stride_prod.irsa_role_arns
+    sspace_prod = module.sspace_prod.irsa_role_arns
+  }
 }
 
-output "ecs_task_role_arns" {
-  description = "Prod task roles granted access, by account."
-  value       = local.ecs_task_role_arns
+output "bucket_policy_principals" {
+  description = "Roles from other accounts that each bucket policy lets in (ECS task roles, dev IRSA, legacy, developers)."
+  value       = local.bucket_foreign_principals
 }
