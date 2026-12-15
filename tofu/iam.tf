@@ -1,77 +1,77 @@
-# ── Prod: ECS Fargate task roles ─────────────────────────────────────────────
+# Every role and policy here is this workspace's own, under names that do not
+# collide with what infra-terraform created for the same apps (PL-*Bucket_policy,
+# sdk-apps-<env>-<svc>-irsa). The two sets overlap until the ServiceAccounts
+# move to these roles and SDK ECS is retired; then infra-terraform's set can go
+# without breaking the apps.
+
+# ── Prod: one call per account, each with that account's provider ──────────
 #
-# One policy per account, attached to the task role infra-terraform created for
-# this service. The attachment is additive: the ecs module attaches its own
-# policies to the same role through task_policy_arns_map, and two Terraform
-# states each owning a different aws_iam_role_policy_attachment on one role do
-# not fight. What this workspace must NOT do is manage the role itself.
+# Policy "<repo>-<svc>-prod-bucket" in every account the service runs in,
+# attached to an IRSA role "<repo>-<svc>-prod-irsa" where the account has a
+# cluster (var.eks_prod). Annotate prod ServiceAccounts with prod_irsa_role_arns.
+# SDK ECS is not touched: its task roles keep infra-terraform's
+# PL-*Bucket_policy, and the bucket policy lets them in.
 
-resource "aws_iam_policy" "topia_prod_task_bucket" {
-  name        = "${var.bucket_name}-task-bucket"
-  description = "Read/write access to ${var.bucket_name} for the ${var.ecs_service_name} ECS task"
-  policy      = data.aws_iam_policy_document.bucket_rw.json
+module "topia_prod" {
+  source = "./modules/prod-account"
+
+  app_name = var.app_name
+  tenant   = local.tenants.topia_prod
+  services = local.prod_services.topia_prod
+  eks      = var.eks_prod.topia_prod
 }
 
-resource "aws_iam_role_policy_attachment" "topia_prod_task_bucket" {
-  role       = local.ecs_task_role_names.topia_prod
-  policy_arn = aws_iam_policy.topia_prod_task_bucket.arn
+module "stride_prod" {
+  source = "./modules/prod-account"
+  providers = {
+    aws = aws.stride_prod
+  }
+
+  app_name = var.app_name
+  tenant   = local.tenants.stride_prod
+  services = local.prod_services.stride_prod
+  eks      = var.eks_prod.stride_prod
 }
 
-resource "aws_iam_policy" "stride_prod_task_bucket" {
-  provider = aws.stride_prod
+module "sspace_prod" {
+  source = "./modules/prod-account"
+  providers = {
+    aws = aws.sspace_prod
+  }
 
-  name        = "${var.bucket_name}-task-bucket"
-  description = "Read/write access to ${var.bucket_name} for the ${var.ecs_service_name} ECS task"
-  policy      = data.aws_iam_policy_document.bucket_rw.json
-}
-
-resource "aws_iam_role_policy_attachment" "stride_prod_task_bucket" {
-  provider = aws.stride_prod
-
-  role       = local.ecs_task_role_names.stride_prod
-  policy_arn = aws_iam_policy.stride_prod_task_bucket.arn
-}
-
-resource "aws_iam_policy" "sspace_prod_task_bucket" {
-  provider = aws.sspace_prod
-
-  name        = "${var.bucket_name}-task-bucket"
-  description = "Read/write access to ${var.bucket_name} for the ${var.ecs_service_name} ECS task"
-  policy      = data.aws_iam_policy_document.bucket_rw.json
-}
-
-resource "aws_iam_role_policy_attachment" "sspace_prod_task_bucket" {
-  provider = aws.sspace_prod
-
-  role       = local.ecs_task_role_names.sspace_prod
-  policy_arn = aws_iam_policy.sspace_prod_task_bucket.arn
+  app_name = var.app_name
+  tenant   = local.tenants.sspace_prod
+  services = local.prod_services.sspace_prod
+  eks      = var.eks_prod.sspace_prod
 }
 
 # ── Dev: EKS IRSA ────────────────────────────────────────────────────────────
 #
-# The pod gets its own role instead of borrowing the node role. Annotate the
-# ServiceAccount with dev_irsa_role_arn (see outputs.tf) or the pod falls back
-# to the node identity and gets AccessDenied on the bucket.
+# Annotate the dev ServiceAccount with the dev_irsa_role_arns output or the
+# pod falls back to the node identity and gets AccessDenied on the bucket.
 
-resource "aws_iam_role" "dev_irsa" {
+resource "aws_iam_policy" "dev_bucket" {
   provider = aws.dev
+  for_each = var.services
 
-  name               = local.dev_irsa_role_name
-  description        = "IRSA role for ${var.eks_dev.namespace}/${var.eks_dev.service_account} on ${var.eks_dev.cluster_name}"
-  assume_role_policy = data.aws_iam_policy_document.dev_irsa_assume.json
+  name        = "${var.app_name}-${each.key}-dev-bucket"
+  description = "Read/write access to ${each.value.bucket} for the ${each.key} pod on ${var.eks_dev.cluster_name}"
+  policy      = data.aws_iam_policy_document.bucket_rw[each.key].json
 }
 
-resource "aws_iam_policy" "dev_irsa_bucket" {
+resource "aws_iam_role" "dev" {
   provider = aws.dev
+  for_each = var.services
 
-  name        = "${var.bucket_name}-dev-bucket"
-  description = "Read/write access to ${var.bucket_name} for the dev pod"
-  policy      = data.aws_iam_policy_document.bucket_rw.json
+  name               = local.dev_irsa_role_names[each.key]
+  description        = "IRSA role for ${var.eks_dev.namespace}/${each.key}-sa on ${var.eks_dev.cluster_name}"
+  assume_role_policy = data.aws_iam_policy_document.dev_irsa_assume[each.key].json
 }
 
-resource "aws_iam_role_policy_attachment" "dev_irsa_bucket" {
+resource "aws_iam_role_policy_attachment" "dev_bucket" {
   provider = aws.dev
+  for_each = var.services
 
-  role       = aws_iam_role.dev_irsa.name
-  policy_arn = aws_iam_policy.dev_irsa_bucket.arn
+  role       = aws_iam_role.dev[each.key].name
+  policy_arn = aws_iam_policy.dev_bucket[each.key].arn
 }

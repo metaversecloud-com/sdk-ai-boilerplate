@@ -41,7 +41,7 @@ env:
   TK_ORG: ${{ vars.TERRAKUBE_ORGANIZATION_ID }}
   TK_ORG_NAME: ${{ vars.TERRAKUBE_ORGANIZATION_NAME || 'topia-mgmt' }}
   TK_WORKSPACE: ${{ vars.TERRAKUBE_WORKSPACE_ID }}
-  # CHANGE ME: the Terrakube workspace for this repo.
+  # CHANGE ME: the Terrakube workspace for this repo (its name).
   TK_WORKSPACE_NAME: sdk-ai-boilerplate
   TK_BRANCH: ${{ github.ref_name }}
   # A merge applies; a manual run does whatever was picked.
@@ -49,6 +49,8 @@ env:
 
 jobs:
   run:
+    # The boilerplate itself has no Terrakube workspace; repos created from it do.
+    if: ${{ !endsWith(github.repository, '-boilerplate') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
